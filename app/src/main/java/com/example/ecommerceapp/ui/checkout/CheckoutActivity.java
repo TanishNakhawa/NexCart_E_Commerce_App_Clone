@@ -11,6 +11,9 @@ import com.example.ecommerceapp.R;
 import com.example.ecommerceapp.databinding.ActivityCheckoutBinding;
 import java.util.Locale;
 
+import android.content.Intent;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import com.razorpay.Checkout;
 import com.razorpay.PaymentData;
 import com.razorpay.PaymentResultWithDataListener;
@@ -27,13 +30,14 @@ public class CheckoutActivity extends AppCompatActivity implements PaymentResult
     private String currentDeliveryAddress = null;
     private boolean isDirectBuyNowHandled = false;
 
+
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         binding = ActivityCheckoutBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
-        // Preload Razorpay
         Checkout.preload(getApplicationContext());
 
         viewModel = new ViewModelProvider(this).get(CheckoutViewModel.class);
@@ -54,7 +58,6 @@ public class CheckoutActivity extends AppCompatActivity implements PaymentResult
                 String formattedTotal = String.format(Locale.US, "₹%.2f", currentTotal);
                 binding.tvSummarySubtotal.setText(formattedTotal);
                 binding.tvSummaryTotal.setText(formattedTotal);
-                checkAndStartDirectBuyNow();
             }
         });
         
@@ -85,26 +88,12 @@ public class CheckoutActivity extends AppCompatActivity implements PaymentResult
                 tvAddr.setText("Please add or select a default address");
                 currentDeliveryAddress = null;
             }
-            checkAndStartDirectBuyNow();
         });
 
         binding.btnPlaceOrder.setOnClickListener(v -> handlePlaceOrder());
     }
 
-    private void checkAndStartDirectBuyNow() {
-        if (!isDirectBuyNowHandled && getIntent().getBooleanExtra("DIRECT_BUY_NOW", false)) {
-            if (currentTotal > 0) {
-                isDirectBuyNowHandled = true;
-                getIntent().removeExtra("DIRECT_BUY_NOW");
-                if (currentDeliveryAddress == null) {
-                    handlePlaceOrder();
-                } else {
-                    selectedPaymentMethod = "Credit/Debit Card (Direct)";
-                    startRazorpayPayment();
-                }
-            }
-        }
-    }
+
 
     private void handlePlaceOrder() {
         if (currentTotal <= 0) {
@@ -128,28 +117,47 @@ public class CheckoutActivity extends AppCompatActivity implements PaymentResult
         RadioButton selectedRadioButton = findViewById(selectedId);
         selectedPaymentMethod = selectedRadioButton != null ? selectedRadioButton.getText().toString() : "Unknown";
 
-        if (selectedPaymentMethod.contains("Credit/Debit Card") || selectedPaymentMethod.contains("Net Banking")) {
+        if (selectedId == R.id.rbRazorpay) {
             startRazorpayPayment();
         } else {
-            // Cash on Delivery
+            // For Stripe, UPI, COD - mock the placement immediately without Razorpay UI
             binding.btnPlaceOrder.setEnabled(false);
             binding.btnPlaceOrder.setText("Processing...");
             completeOrder();
         }
     }
 
+    private String extractMobileNumber(String addressText) {
+        if (addressText == null || addressText.isEmpty()) return "";
+        String[] lines = addressText.split("\n");
+        if (lines.length > 1) {
+            return lines[1].trim(); // Mobile is usually the second line after name
+        }
+        return "";
+    }
+
     private void startRazorpayPayment() {
         Checkout checkout = new Checkout();
-        checkout.setKeyID("rzp_test_YourTestKeyIDHere"); 
-        
+        checkout.setKeyID("rzp_test_TB4Ip2wCgVtyvB");
+
         try {
             JSONObject options = new JSONObject();
             options.put("name", "NexCart");
             options.put("description", "Order Payment");
             options.put("theme.color", "#FF9900");
+            options.put("theme.backdrop_color", "#121212");
+            options.put("theme.mode", "dark");
+            options.put("image", R.drawable.ic_nexcart_logo_trans);
             options.put("currency", "INR");
-            options.put("amount", Math.round(currentTotal * 100)); // Amount in cents/paise
-            
+            options.put("amount", Math.round(currentTotal * 100));
+
+            JSONObject prefill = new JSONObject();
+            String phone = extractMobileNumber(currentDeliveryAddress);
+            if (!phone.isEmpty()) {
+                prefill.put("contact", phone);
+            }
+            options.put("prefill", prefill);
+
             JSONObject retryObj = new JSONObject();
             retryObj.put("enabled", true);
             retryObj.put("max_count", 4);
@@ -157,22 +165,11 @@ public class CheckoutActivity extends AppCompatActivity implements PaymentResult
 
             checkout.open(this, options);
         } catch (Exception e) {
-            Toast.makeText(this, "Error in payment: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Error in payment setup: " + e.getMessage(), Toast.LENGTH_SHORT).show();
             e.printStackTrace();
+            binding.btnPlaceOrder.setEnabled(true);
+            binding.btnPlaceOrder.setText("Place Your Order");
         }
-    }
-
-    @Override
-    public void onPaymentSuccess(String s, PaymentData paymentData) {
-        Toast.makeText(this, "Payment Successful: " + s, Toast.LENGTH_SHORT).show();
-        completeOrder();
-    }
-
-    @Override
-    public void onPaymentError(int i, String s, PaymentData paymentData) {
-        Toast.makeText(this, "Payment Failed: " + s, Toast.LENGTH_SHORT).show();
-        binding.btnPlaceOrder.setEnabled(true);
-        binding.btnPlaceOrder.setText("Place Order");
     }
 
     private void completeOrder() {
@@ -184,5 +181,18 @@ public class CheckoutActivity extends AppCompatActivity implements PaymentResult
                 .setPositiveButton("OK", (dialog, which) -> finish())
                 .setCancelable(false)
                 .show();
+    }
+
+    @Override
+    public void onPaymentSuccess(String s, PaymentData paymentData) {
+        Toast.makeText(this, "Payment Successful", Toast.LENGTH_SHORT).show();
+        completeOrder();
+    }
+
+    @Override
+    public void onPaymentError(int i, String s, PaymentData paymentData) {
+        Toast.makeText(this, "Payment Failed or Cancelled", Toast.LENGTH_SHORT).show();
+        binding.btnPlaceOrder.setEnabled(true);
+        binding.btnPlaceOrder.setText("Place Your Order");
     }
 }

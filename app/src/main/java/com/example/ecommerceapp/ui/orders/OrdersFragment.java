@@ -8,6 +8,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.appcompat.app.AlertDialog;
 import com.example.ecommerceapp.databinding.FragmentOrdersBinding;
 import com.example.ecommerceapp.ui.adapters.OrderAdapter;
 
@@ -45,7 +46,14 @@ public class OrdersFragment extends Fragment {
         });
 
         binding.btnClearOrders.setOnClickListener(v -> {
-            ordersViewModel.clearOrders();
+            new AlertDialog.Builder(requireContext())
+                .setTitle("Clear Order History")
+                .setMessage("Do you want to clear the history? If yes, then the history will not be available.")
+                .setPositiveButton("Yes", (dialog, which) -> {
+                    ordersViewModel.clearOrders();
+                })
+                .setNegativeButton("No", null)
+                .show();
         });
     }
 
